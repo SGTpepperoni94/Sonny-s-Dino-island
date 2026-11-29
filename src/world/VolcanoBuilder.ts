@@ -14,6 +14,7 @@ export interface VolcanoBuildContext {
   timeUniform: { value: number };
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
+  onCameraBlocker?: (obj: THREE.Object3D) => void;
 }
 
 export interface VolcanoBasaltPlacement {
@@ -197,4 +198,5 @@ export function buildVolcanoDrama(parent: THREE.Group, ctx: VolcanoBuildContext)
   if (basaltInst.instanceColor) basaltInst.instanceColor.needsUpdate = true;
   basaltInst.computeBoundingSphere();
   parent.add(basaltInst);
+  ctx.onCameraBlocker?.(basaltInst);
 }

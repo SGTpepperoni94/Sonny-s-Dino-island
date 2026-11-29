@@ -51,28 +51,21 @@ export function bakeCoastMap(): THREE.DataTexture {
   const data = new Uint8Array(res * res * 4);
   const twoStep = step * 2;
   for (let gz = 0; gz < res; gz++) {
-    const z0 = Math.max(0, gz - 1);
-    const z1 = Math.min(res - 1, gz + 1);
+    const z0 = Math.max(0, gz - 1), z1 = Math.min(res - 1, gz + 1);
     for (let gx = 0; gx < res; gx++) {
-      const x0 = Math.max(0, gx - 1);
-      const x1 = Math.min(res - 1, gx + 1);
+      const x0 = Math.max(0, gx - 1), x1 = Math.min(res - 1, gx + 1);
       const idx = gz * res + gx;
       const h = heights[idx];
-      const dhx = heights[gz * res + x1] - heights[gz * res + x0];
-      const dhz = heights[z1 * res + gx] - heights[z0 * res + gx];
-      const ny = twoStep / (Math.hypot(dhx, twoStep, dhz) || 1);
+      const ny = twoStep / (Math.hypot(heights[gz * res + x1] - heights[gz * res + x0], twoStep, heights[z1 * res + gx] - heights[z0 * res + gx]) || 1);
       data[idx * 4] = Math.round(THREE.MathUtils.clamp((h + 3.0) / 6.0, 0, 1) * 255);
       data[idx * 4 + 1] = Math.round(THREE.MathUtils.clamp((1 - ny) * 2.4, 0, 1) * 255);
       data[idx * 4 + 2] = 0;
       data[idx * 4 + 3] = 255;
     }
   }
-
   const tex = new THREE.DataTexture(data, res, res, THREE.RGBAFormat);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
@@ -130,7 +123,12 @@ export function createOceanSurfaceMaterial(
       float c1 = sin(vOceanWorldPos.x * 0.95 + uTime * 1.3 + sin(vOceanWorldPos.z * 0.72 - uTime * 0.9));
       float c2 = cos(vOceanWorldPos.z * 1.02 - uTime * 1.15 + cos(vOceanWorldPos.x * 0.8 + uTime * 0.8));
       float caust = pow(clamp(1.0 - abs(c1 + c2) * 0.52, 0.0, 1.0), 3.2) * caustMask;
-      diffuseColor.rgb += vec3(0.24, 0.44, 0.30) * caust;
+      vec2 cvRel = vOceanWorldPos.xz - vec2(94.0, 110.0);
+      float cvAl = dot(cvRel, vec2(0.56, -0.8285));
+      float cvAc = dot(cvRel, vec2(0.8285, 0.56));
+      float caveIn = smoothstep(-2.8, 2.4, cvAl) * (1.0 - smoothstep(16.5, 22.0, cvAl)) * (1.0 - smoothstep(5.8, 9.6, abs(cvAc)));
+      diffuseColor.rgb += vec3(0.24, 0.44, 0.30) * caust * (1.0 - caveIn * 0.85);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.46, 0.64, 0.72), caveIn);
       diffuseColor.a = mix(0.32, 0.96, smoothstep(0.0, 0.85, cDepth));`,
     );
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -140,8 +138,11 @@ export function createOceanSurfaceMaterial(
       if (gN.y < 0.0) gN = -gN;
       vec3 gV = normalize(cameraPosition - vOceanWorldPos);
       vec3 gL = normalize(vec3(0.45, 0.76, 0.46));
-      float glint = pow(max(0.0, dot(reflect(-gL, gN), gV)), 44.0);
-      totalEmissiveRadiance += vec3(0.88, 0.98, 1.0) * glint * 0.85;`,
+      vec2 gCv = vOceanWorldPos.xz - vec2(94.0, 110.0);
+      float gCave = smoothstep(-2.8, 2.2, dot(gCv, vec2(0.56, -0.8285))) * (1.0 - smoothstep(5.8, 9.6, abs(dot(gCv, vec2(0.8285, 0.56)))));
+      float farCalm = 1.0 - smoothstep(160.0, 340.0, length(vOceanWorldPos.xz)) * 0.55;
+      float glint = pow(max(0.0, dot(reflect(-gL, gN), gV)), 44.0) * (1.0 - gCave * 0.92) * farCalm;
+      totalEmissiveRadiance += vec3(0.88, 0.98, 1.0) * glint * 0.78;`,
     );
   };
 
@@ -193,11 +194,8 @@ export function createShorelineFoamMaterial(
       varying vec3 vWorldPos;
       float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vNoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
-                   mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+        vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
       }
       void main() {
         vec2 uv = vWorldPos.xz / uTerrainSize + 0.5;
@@ -210,25 +208,36 @@ export function createShorelineFoamMaterial(
         if (topCut < 0.02 || h < -1.15) discard;
 
         vec2 p = vWorldPos.xz;
+        // Suppress shoreline foam inside Skull Cave inlet & steep cave jamb stone (zero foam through rock)
+        vec2 cRel = p - vec2(94.0, 110.0);
+        float cAlong = dot(cRel, vec2(0.56, -0.8285));
+        float cAcross = dot(cRel, vec2(0.8285, 0.56));
+        float inCaveBox = smoothstep(-5.8, -1.2, cAlong) * (1.0 - smoothstep(18.0, 23.0, cAlong)) * (1.0 - smoothstep(7.5, 11.5, abs(cAcross)));
+        float caveShield = 1.0 - inCaveBox;
+        if (caveShield < 0.04) discard;
+
+        // Break continuous ribbon into short organic surf runs with calm quiet stretches between
+        float runN = vNoise(p * 0.062 + vec2(3.1, -1.7)) * 0.65 + vNoise(p * 0.165 + vec2(-5.4, 2.9)) * 0.35;
+        float runMask = smoothstep(0.32, 0.68, runN);
         float wob = (vNoise(p * 0.26) - 0.5) * 0.14 + (vNoise(p * 0.72) - 0.5) * 0.06;
-        float phase = uTime * 1.45 + p.x * 0.08 + p.y * 0.065 + wob * 3.2;
-        float surge1 = sin(phase) * 0.055;
-        float surge2 = sin(phase - 1.4) * 0.085;
+        float phase = uTime * 1.35 + p.x * 0.075 + p.y * 0.06 + wob * 3.0;
+        float surge1 = sin(phase) * 0.05;
+        float surge2 = sin(phase - 1.45) * 0.08;
         float he = h + wob;
 
-        // Crest 1: crisp fine bright-white surf edge hugging the beach curve
-        float w1 = 0.085 + steep * 0.065;
-        float c1 = 1.0 - smoothstep(w1 * 0.42, w1, abs(he - (0.02 + surge1)));
+        // Crest 1: short crisp organic surf runs hugging gentle sandy shoreline
+        float w1 = 0.075 + steep * 0.04;
+        float c1 = (1.0 - smoothstep(w1 * 0.42, w1, abs(he - (0.015 + surge1)))) * (0.18 + 0.82 * runMask) * (1.0 - steep * 0.55);
 
-        // Crest 2: lacy bubbly trailing surf line slightly seaward
-        float c2Band = (1.0 - smoothstep(0.05, 0.24, abs(he - (-0.25 + surge2)))) * smoothstep(-0.66, -0.32, he);
-        float laceA = abs(sin(p.x * 1.45 + p.y * 1.05 + vNoise(p * 0.85) * 3.4 - uTime * 0.8));
-        float laceB = abs(cos(p.x * 1.12 - p.y * 1.52 + vNoise(p * 1.25 + 9.0) * 3.0 + uTime * 0.65));
-        float web = smoothstep(0.28, 0.58, max(1.0 - laceA, 1.0 - laceB));
-        float rockSurf = steep * (1.0 - smoothstep(0.14, 0.42, abs(he + 0.14))) * (0.4 + 0.6 * web);
+        // Crest 2: broken lacy trailing surf foam seaward on open beaches
+        float c2Band = (1.0 - smoothstep(0.05, 0.22, abs(he - (-0.26 + surge2)))) * smoothstep(-0.62, -0.30, he) * runMask;
+        float laceA = abs(sin(p.x * 1.45 + p.y * 1.05 + vNoise(p * 0.85) * 3.4 - uTime * 0.75));
+        float laceB = abs(cos(p.x * 1.12 - p.y * 1.52 + vNoise(p * 1.25 + 9.0) * 3.0 + uTime * 0.6));
+        float web = smoothstep(0.32, 0.62, max(1.0 - laceA, 1.0 - laceB));
+        float rockSurf = steep * (1.0 - smoothstep(0.10, 0.32, abs(he + 0.14))) * (0.25 + 0.75 * web) * runMask * 0.52;
 
-        float foam = max(c1, max(c2Band * web * 0.94, rockSurf * 0.86)) * topCut;
-        float alpha = smoothstep(0.34, 0.58, foam) * 0.95;
+        float foam = max(c1, max(c2Band * web * 0.88, rockSurf)) * topCut * caveShield;
+        float alpha = smoothstep(0.36, 0.62, foam) * 0.90;
         if (alpha < 0.06) discard;
         float dCam = length(cameraPosition - vWorldPos);
         float fogF = clamp(1.0 - exp(-(uFogDensity * uFogDensity) * dCam * dCam), 0.0, 1.0);

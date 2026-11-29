@@ -6,17 +6,16 @@ import type { AudioEngine } from '../engine/AudioEngine';
 import type { InputManager } from '../engine/InputManager';
 import type { InteractionArbitrator } from '../engine/InteractionArbitrator';
 import type { EngineContext, IGameSystem } from '../types/game';
+import type { CollisionWorld } from '../world/CollisionWorld';
 import type { TerrainQuery } from '../world/TerrainQuery';
 import { AnimationStateController } from './AnimationStateController';
 import type { ParticlePoolSystem } from './ParticlePoolSystem';
-import { PlayerFeedback } from './PlayerFeedback';
 import {
-  createPlayerKinematics,
-  getPlayerSupportHeight,
-  stepPlayerKinematics,
-  type PlayerKinematicsState,
-  type StepEvents,
-  type StepInput,
+  createClickRunTracker, PlayerFeedback, resetClickRunTracker, stepClickRunProgress,
+} from './PlayerFeedback';
+import {
+  createPlayerKinematics, getPlayerSupportHeight, stepPlayerKinematics,
+  type PlayerKinematicsState, type StepEvents, type StepInput,
 } from './PlayerPhysics';
 import { buildProceduralSonnyShell } from './ProceduralSonnyBuilder';
 
@@ -47,6 +46,7 @@ export class PlayerSystem implements IGameSystem {
     wishX: 0, wishZ: 0, jumpJustPressed: false, jumpHeld: false, dt: 0.016,
   };
   private readonly _stepEvents: StepEvents = { jumped: false, landed: false, splashed: false };
+  private readonly clickTracker = createClickRunTracker();
 
   constructor(
     private readonly terrain: TerrainQuery,
@@ -55,6 +55,7 @@ export class PlayerSystem implements IGameSystem {
     private readonly input: InputManager,
     private readonly particles: ParticlePoolSystem,
     private readonly arbitrator: InteractionArbitrator,
+    private readonly colliders?: CollisionWorld,
   ) {
     this.feedback = new PlayerFeedback(audio, particles);
     const spawn = WORLD_ANCHORS.harborSpawn;
@@ -73,19 +74,13 @@ export class PlayerSystem implements IGameSystem {
     this.waveTimer = 0;
     this.landAnimTimer = 0;
     this.feedback.reset();
+    resetClickRunTracker(this.clickTracker);
     this.input.clearClickTarget();
     this.syncVisualTransform();
   }
 
   public triggerWave(): void {
-    const winner = this.arbitrator.triggerBest(
-      this.kinematics.x,
-      this.kinematics.y,
-      this.kinematics.z,
-      this.kinematics.yaw,
-    );
-    if (winner) return;
-
+    if (this.arbitrator.triggerBest(this.kinematics.x, this.kinematics.y, this.kinematics.z, this.kinematics.yaw)) return;
     this.waveTimer = 1.35;
     this.audio.playWaveChime();
     this.particles.spawn('waveSparkle', this.kinematics.x, this.kinematics.y, this.kinematics.z, 8);
@@ -148,7 +143,9 @@ export class PlayerSystem implements IGameSystem {
       if (inputState.waveJustPressed) this.triggerWave();
 
       const stickMag = Math.hypot(inputState.moveX, inputState.moveZ);
+      let runningToClick = false;
       if (stickMag > 0.02) {
+        resetClickRunTracker(this.clickTracker);
         const sinY = Math.sin(this.cameraYawRef);
         const cosY = Math.cos(this.cameraYawRef);
         wishX = inputState.moveX * cosY - inputState.moveZ * sinY;
@@ -158,12 +155,16 @@ export class PlayerSystem implements IGameSystem {
         const dz = inputState.clickTargetZ - this.kinematics.z;
         const dist = Math.hypot(dx, dz);
         if (dist < 0.85) {
+          resetClickRunTracker(this.clickTracker);
           this.input.clearClickTarget();
         } else {
+          runningToClick = true;
           const factor = Math.min(1, dist / 2.2);
           wishX = (dx / dist) * factor;
           wishZ = (dz / dist) * factor;
         }
+      } else {
+        resetClickRunTracker(this.clickTracker);
       }
 
       this._stepInput.wishX = wishX;
@@ -171,7 +172,13 @@ export class PlayerSystem implements IGameSystem {
       this._stepInput.jumpJustPressed = inputState.jumpJustPressed;
       this._stepInput.jumpHeld = inputState.jumpHeld;
       this._stepInput.dt = dt;
-      const events = stepPlayerKinematics(this.kinematics, this._stepInput, this._stepEvents);
+      const events = stepPlayerKinematics(this.kinematics, this._stepInput, this._stepEvents, this.colliders);
+      if (runningToClick && stepClickRunProgress(
+        this.clickTracker, this.kinematics.x, this.kinematics.z,
+        inputState.clickTargetX, inputState.clickTargetZ, this.kinematics.hitGuardrail, dt,
+      )) {
+        this.input.clearClickTarget();
+      }
       const fb = this.feedback.update(dt, this.kinematics, events);
       if (fb.cancelWave) this.waveTimer = 0;
       if (fb.triggerLandAnim) this.landAnimTimer = 0.2;

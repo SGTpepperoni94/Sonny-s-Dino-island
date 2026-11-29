@@ -14,6 +14,8 @@ import type {
   GamePhase,
   IGameSystem,
 } from '../types/game';
+import type { CollisionWorld } from '../world/CollisionWorld';
+import { createDinoBodyCollider } from '../world/SceneryColliders';
 import type { TerrainQuery } from '../world/TerrainQuery';
 import { DINO_TITLE_CULL_DIST, DinoAnimator, shouldCullDinoAtDistance } from './DinoAnimator';
 import {
@@ -39,6 +41,7 @@ export class DinoSystem implements IGameSystem {
   public readonly id = 'dinos';
   private readonly terrain: TerrainQuery;
   private readonly manifestClient: AssetManifestClient;
+  private readonly colliders?: CollisionWorld;
 
   private scene: THREE.Scene | null = null;
   private camera: THREE.PerspectiveCamera | null = null;
@@ -58,9 +61,10 @@ export class DinoSystem implements IGameSystem {
   private readonly _projScreenMat = new THREE.Matrix4();
   private readonly _frustum = new THREE.Frustum();
 
-  constructor(terrain: TerrainQuery, manifestClient: AssetManifestClient) {
+  constructor(terrain: TerrainQuery, manifestClient: AssetManifestClient, colliders?: CollisionWorld) {
     this.terrain = terrain;
     this.manifestClient = manifestClient;
+    this.colliders = colliders;
   }
 
   public init(ctx: EngineContext): void {
@@ -68,6 +72,7 @@ export class DinoSystem implements IGameSystem {
     this.failedCount = 0;
     this.aerialCullOverride = false;
     this.dinos.length = 0;
+    this.colliders?.clearOwner('dinos');
     this.scene = ctx.scene;
     this.camera = ctx.camera;
     this.getPhase = ctx.getPhase;
@@ -109,6 +114,7 @@ export class DinoSystem implements IGameSystem {
       def.species, built.model, built.animations, def.initialAction, def.phaseOffset, def.timeScale,
     );
     this.root.add(built.root);
+    this.colliders?.add(createDinoBodyCollider(def, built.groundY, 'dinos'));
     this.dinos.push({
       spawnIndex, def, root: built.root, animator, scale: built.scale,
       worldPos: new THREE.Vector3(def.x, built.groundY, def.z), culled: false,
@@ -219,6 +225,7 @@ export class DinoSystem implements IGameSystem {
 
   public dispose(): void {
     this.disposed = true;
+    this.colliders?.clearOwner('dinos');
     for (let i = 0; i < this.dinos.length; i++) {
       this.dinos[i].animator.dispose();
       disposeClonedSkeletons(this.dinos[i].root);

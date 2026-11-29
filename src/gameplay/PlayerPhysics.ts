@@ -1,6 +1,11 @@
 import { DECK_TOP, onDockDeck } from '../config/docks';
 import { applyStickDeadzone } from '../engine/InputGamepad';
-import { computeTerrainHeight, isInShallowWater, isPositionWalkable } from '../world/terrainMath';
+import type { CollisionWorld, MoveResolveResult } from '../world/CollisionWorld';
+import {
+  getTerrainMeshHeight,
+  isTerrainSurfaceShallowWater,
+  isTerrainSurfaceWalkable,
+} from '../world/terrainMeshGrid';
 
 export { applyStickDeadzone };
 
@@ -53,14 +58,43 @@ export function shortestAngleDelta(from: number, to: number): number {
 }
 
 export function getPlayerSupportHeight(x: number, z: number): number {
-  const ground = computeTerrainHeight(x, z);
+  const ground = getTerrainMeshHeight(x, z);
   return onDockDeck(x, z) ? Math.max(ground, DECK_TOP) : ground;
 }
+
+const _moveRes: MoveResolveResult = { x: 0, z: 0, hitSolid: false, hitNx: 0, hitNz: 0 };
 
 function canStepTo(x: number, z: number, feetY: number): boolean {
   // A shore approach has a small step. A high deck edge seen from the water is solid.
   if (onDockDeck(x, z)) return feetY + 0.35 >= DECK_TOP;
-  return isPositionWalkable(x, z);
+  return isTerrainSurfaceWalkable(x, z);
+}
+
+function tryResolvedStep(
+  state: PlayerKinematicsState,
+  toX: number,
+  toZ: number,
+  colliders?: CollisionWorld,
+): boolean {
+  if (colliders) {
+    colliders.resolveHorizontalMove(state.x, state.z, toX, toZ, state.y, _moveRes);
+    if (!canStepTo(_moveRes.x, _moveRes.z, state.y)) return false;
+    state.x = _moveRes.x;
+    state.z = _moveRes.z;
+    if (_moveRes.hitSolid) {
+      state.hitGuardrail = true;
+      const vDotN = state.vx * _moveRes.hitNx + state.vz * _moveRes.hitNz;
+      if (vDotN < 0) {
+        state.vx -= vDotN * _moveRes.hitNx;
+        state.vz -= vDotN * _moveRes.hitNz;
+      }
+    }
+    return true;
+  }
+  if (!canStepTo(toX, toZ, state.y)) return false;
+  state.x = toX;
+  state.z = toZ;
+  return true;
 }
 
 export function createPlayerKinematics(x: number, z: number, yaw: number): PlayerKinematicsState {
@@ -76,7 +110,7 @@ export function createPlayerKinematics(x: number, z: number, yaw: number): Playe
     grounded: true,
     coyoteTimer: COYOTE_TIME,
     jumpBufferTimer: 0,
-    inShallowWater: isInShallowWater(x, z) && !onDockDeck(x, z),
+    inShallowWater: isTerrainSurfaceShallowWater(x, z) && !onDockDeck(x, z),
     speed: 0,
     squashX: 1,
     squashY: 1,
@@ -92,6 +126,7 @@ export function stepPlayerKinematics(
   state: PlayerKinematicsState,
   input: StepInput,
   outEvents?: StepEvents,
+  colliders?: CollisionWorld,
 ): StepEvents {
   const dt = Math.max(0.001, Math.min(0.05, input.dt));
   const events: StepEvents = outEvents ?? { jumped: false, landed: false, splashed: false };
@@ -109,24 +144,20 @@ export function stepPlayerKinematics(
   state.vx += (targetVx - state.vx) * blend;
   state.vz += (targetVz - state.vz) * blend;
 
-  // Gentle invisible guardrail resolution: test full step -> slide X -> slide Z -> soft tangential slide
+  // Solid scenery + kid-safe terrain guardrail resolution (full step -> axis slides -> soft deflection)
   const nextX = state.x + state.vx * dt;
   const nextZ = state.z + state.vz * dt;
   state.hitGuardrail = false;
 
-  if (canStepTo(nextX, nextZ, state.y)) {
-    state.x = nextX;
-    state.z = nextZ;
-  } else if (canStepTo(nextX, state.z, state.y)) {
-    state.x = nextX;
+  if (tryResolvedStep(state, nextX, nextZ, colliders)) {
+    // Resolved cleanly (including smooth tangential wall slide on solids)
+  } else if (tryResolvedStep(state, nextX, state.z, colliders)) {
     state.vz *= 0.25;
     state.hitGuardrail = true;
-  } else if (canStepTo(state.x, nextZ, state.y)) {
-    state.z = nextZ;
+  } else if (tryResolvedStep(state, state.x, nextZ, colliders)) {
     state.vx *= 0.25;
     state.hitGuardrail = true;
   } else {
-    // Try gentle 45-degree deflection so Sonny glides smoothly along shorelines/rims
     const speed = Math.hypot(state.vx, state.vz);
     if (speed > 0.1) {
       const ang = Math.atan2(state.vz, state.vx);
@@ -135,17 +166,9 @@ export function stepPlayerKinematics(
         const off = GUARDRAIL_OFFSETS[i];
         const tx = state.x + Math.cos(ang + off) * speed * dt * 0.72;
         const tz = state.z + Math.sin(ang + off) * speed * dt * 0.72;
-        if (canStepTo(tx, tz, state.y)) {
-          state.x = tx;
-          state.z = tz;
-          moved = true;
-          break;
-        }
+        if (tryResolvedStep(state, tx, tz, colliders)) { moved = true; break; }
       }
-      if (!moved) {
-        state.vx *= 0.2;
-        state.vz *= 0.2;
-      }
+      if (!moved) { state.vx *= 0.2; state.vz *= 0.2; }
       state.hitGuardrail = true;
     }
   }
@@ -212,7 +235,7 @@ export function stepPlayerKinematics(
   }
 
   const prevShallow = state.inShallowWater;
-  state.inShallowWater = isInShallowWater(state.x, state.z) && state.y <= 0.25;
+  state.inShallowWater = isTerrainSurfaceShallowWater(state.x, state.z) && state.y <= 0.25;
   if (state.inShallowWater && (!prevShallow || events.landed)) {
     events.splashed = true;
   }

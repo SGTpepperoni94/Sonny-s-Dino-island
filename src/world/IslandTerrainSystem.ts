@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { MaterialLibrary } from '../engine/MaterialLibrary';
 import type { EngineContext, IGameSystem } from '../types/game';
-import { clamp, computeTerrainHeight, getLavaGlowWeight, getVolcanoBlend, noise2D } from './terrainMath';
+import { clamp, getCaveShadowWeight, getLavaGlowWeight, getVolcanoBlend, noise2D } from './terrainMath';
+import { getTerrainMeshGrid } from './terrainMeshGrid';
 import { bakeTerrainSplatRgba, SPLAT_SIZE, TERRAIN_SIZE } from './terrainSplatBaker';
 
 interface CloudCluster {
@@ -13,7 +14,6 @@ interface CloudCluster {
   lobeCount: number;
 }
 
-const TERRAIN_SEGMENTS = 180;
 
 const CLOUD_CONFIGS: readonly CloudCluster[] = [
   { x: -210, y: 108, z: -220, speed: 1.4, scale: 2.2, lobeCount: 4 },
@@ -70,28 +70,10 @@ export class IslandTerrainSystem implements IGameSystem {
   }
 
   private buildTerrain(ctx: EngineContext): void {
-    const N = TERRAIN_SEGMENTS;
-    const stride = N + 1;
-    const half = TERRAIN_SIZE * 0.5;
-    const cell = TERRAIN_SIZE / N;
-    const gxPos = new Float32Array(stride * stride);
-    const gyPos = new Float32Array(stride * stride);
-    const gzPos = new Float32Array(stride * stride);
-
-    // Organic deterministic XZ jitter (<= 0.30 cell keeps every quad strictly convex & surface-exact)
-    for (let gz = 0; gz <= N; gz++) {
-      for (let gx = 0; gx <= N; gx++) {
-        const idx = gz * stride + gx;
-        const border = gx === 0 || gx === N || gz === 0 || gz === N;
-        const jx = border ? 0 : (noise2D(gx * 0.77 + 3.1, gz * 0.77 - 7.4) - 0.5) * cell * 0.58;
-        const jz = border ? 0 : (noise2D(gx * 0.77 - 9.2, gz * 0.77 + 4.8) - 0.5) * cell * 0.58;
-        const vx = -half + gx * cell + jx;
-        const vz = -half + gz * cell + jz;
-        gxPos[idx] = vx;
-        gyPos[idx] = computeTerrainHeight(vx, vz);
-        gzPos[idx] = vz;
-      }
-    }
+    const grid = getTerrainMeshGrid();
+    const N = grid.segments;
+    const stride = grid.stride;
+    const { gxPos, gyPos, gzPos, diag00to11 } = grid;
 
     const triCount = N * N * 2;
     const positions = new Float32Array(triCount * 9);
@@ -126,31 +108,32 @@ export class IslandTerrainSystem implements IGameSystem {
       const steep = clamp((1 - fny) / 0.48, 0, 1);
       const volcW = getVolcanoBlend(mx, mz);
       const lavaGlow = getLavaGlowWeight(mx, mz);
+      const caveSh = getCaveShadowWeight(mx, mz);
       const keyDot = clamp(fnx * -0.66 + fny * 0.52 + fnz * -0.54, -1, 1);
       const relSun = clamp((keyDot - 0.30) / 0.68, -1, 1);
       const shadowDamp = relSun < 0 ? 1 - clamp((lavaGlow - 0.2) * 0.9, 0, 0.65) : 1;
-      const contrast = 0.10 + steep * 0.27 + volcW * steep * 0.12;
-      const sunShift = relSun >= 0 ? relSun * contrast * (0.96 + volcW * 0.32) : relSun * contrast * 1.18 * shadowDamp;
+      const contrast = 0.10 + steep * 0.30 + volcW * steep * 0.12;
+      const sunShift = relSun >= 0 ? relSun * contrast * (0.96 + volcW * 0.32) : relSun * contrast * 1.24 * shadowDamp;
       const jitter = (noise2D(mx * 0.61 + 11.3, mz * 0.61 - 5.7) - 0.5) * (0.09 + steep * 0.15);
-      const shade = clamp(0.99 + sunShift + jitter, 0.50, 1.42);
-      const temp = (0.042 + steep * 0.125 + volcW * 0.065) * shadowDamp;
-      const r = clamp(shade * (1 + relSun * temp * (relSun >= 0 ? 1.05 : 0.72)), 0.42, 1.48);
-      const g = clamp(shade * (1 + relSun * temp * (relSun >= 0 ? 0.34 : 0.60)), 0.44, 1.38);
-      const bl = clamp(shade * (1 - relSun * temp * (relSun >= 0 ? 0.68 : 0.98)), 0.48, 1.32);
+      const caveMul = 1 - caveSh * 0.28;
+      const shade = clamp((0.99 + sunShift + jitter) * caveMul, 0.36, 1.42);
+      const temp = (0.045 + steep * 0.135 + volcW * 0.065) * shadowDamp;
+      const r = clamp(shade * (1 + relSun * temp * (relSun >= 0 ? 1.06 : 0.72)) * (1 - caveSh * 0.08), 0.32, 1.48);
+      const g = clamp(shade * (1 + relSun * temp * (relSun >= 0 ? 0.34 : 0.60)) * (1 - caveSh * 0.05), 0.35, 1.38);
+      const bl = clamp(shade * (1 - relSun * temp * (relSun >= 0 ? 0.68 : 1.02)) * (1 + caveSh * 0.06), 0.40, 1.32);
       for (let v = 0; v < 3; v++) {
         colors[cOff++] = r; colors[cOff++] = g; colors[cOff++] = bl;
       }
     };
 
-    // Ridge-aligned diagonal split sharpens cliff crests, terraces & volcano basalt ribs
+    // Ridge-aligned diagonal split shared with headless terrainMeshGrid
     for (let gz = 0; gz < N; gz++) {
       for (let gx = 0; gx < N; gx++) {
         const i00 = gz * stride + gx;
         const i10 = i00 + 1;
         const i01 = i00 + stride;
         const i11 = i01 + 1;
-        const tie = (noise2D(gx * 0.83 + 1.7, gz * 0.83 - 2.9) - 0.5) * 0.12;
-        if (Math.abs(gyPos[i00] - gyPos[i11]) + tie <= Math.abs(gyPos[i10] - gyPos[i01])) {
+        if (diag00to11[gz * N + gx] === 1) {
           emitTri(i00, i01, i11);
           emitTri(i00, i11, i10);
         } else {

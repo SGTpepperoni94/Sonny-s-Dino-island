@@ -7,10 +7,16 @@ import {
   getLavaChannelSample,
   getSkullCaveCoords,
   getTrailDistance,
-  isInShallowWater,
   isLavaHazard,
-  isPositionWalkable,
 } from './terrainMath';
+import {
+  getTerrainMeshHeight,
+  getTerrainMeshNormal,
+  isTerrainSurfaceShallowWater,
+  isTerrainSurfaceWalkable,
+  sampleTerrainMeshSurface,
+  type TerrainMeshSample,
+} from './terrainMeshGrid';
 
 export class TerrainQuery {
   private readonly reserved: ReservedFootprint[] = [];
@@ -34,12 +40,24 @@ export class TerrainQuery {
     return computeTerrainNormal(x, z);
   }
 
+  public getSurfaceHeight(x: number, z: number): number {
+    return getTerrainMeshHeight(x, z);
+  }
+
+  public getSurfaceNormal(x: number, z: number): { nx: number; ny: number; nz: number } {
+    return getTerrainMeshNormal(x, z);
+  }
+
+  public sampleSurface(x: number, z: number, out?: TerrainMeshSample): TerrainMeshSample {
+    return sampleTerrainMeshSurface(x, z, out);
+  }
+
   public isWalkable(x: number, z: number): boolean {
-    return isPositionWalkable(x, z);
+    return isTerrainSurfaceWalkable(x, z);
   }
 
   public isShallowWater(x: number, z: number): boolean {
-    return isInShallowWater(x, z);
+    return isTerrainSurfaceShallowWater(x, z);
   }
 
   public isLavaHazard(x: number, z: number): boolean {
