@@ -1,23 +1,15 @@
 import { PALETTE } from '../config/palette';
 import {
-  clamp,
-  computeTerrainHeight,
-  getCaveCobbleWeight,
-  getJungleBlend,
-  getLavaGlowWeight,
-  getRuinsBlend,
-  getTrailDistance,
-  getVolcanoBlend,
-  getVolcanoTrailSample,
-  noise2D,
-  smoothstep,
+  clamp, computeTerrainHeight, getCaveCobbleWeight, getCaveShadowWeight, getJungleBlend,
+  getLavaGlowWeight, getRuinsBlend, getTrailDistance, getVolcanoBlend, getVolcanoTrailSample,
+  noise2D, smoothstep,
 } from './terrainMath';
 
 type Rgb = readonly [number, number, number];
 export const TERRAIN_SIZE = 440;
 export const SPLAT_SIZE = 1024;
 const GRID = 321;
-const STRIDE = 9;
+const STRIDE = 10;
 export const RUINS_VORONOI_SCALE = 0.72;
 const rgb = (h: number): Rgb => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 const fract = (v: number): number => v - Math.floor(v);
@@ -83,6 +75,7 @@ function sampleCoarseField(terrainSize: number): Float32Array {
       f[b + 6] = getJungleBlend(wx, wz);
       f[b + 7] = getLavaGlowWeight(wx, wz);
       f[b + 8] = getCaveCobbleWeight(wx, wz);
+      f[b + 9] = getCaveShadowWeight(wx, wz);
     }
   }
   const twoStep = step * 2;
@@ -125,7 +118,7 @@ export function bakeTerrainSplatRgba(splatSize = SPLAT_SIZE, terrainSize = TERRA
       const sample = (o: number) => f[i00 + o] * w00 + f[i10 + o] * w10 + f[i01 + o] * w01 + f[i11 + o] * w11;
 
       const h = sample(0), ny = sample(1), trailD = sample(2), vTrailD = sample(3);
-      const volcW = sample(4), ruinsW = sample(5), jungleW = sample(6), lavaW = sample(7), cobbleW = sample(8);
+      const volcW = sample(4), ruinsW = sample(5), jungleW = sample(6), lavaW = sample(7), cobbleW = sample(8), caveShW = sample(9);
       const macroN = noise2D(wx * 0.08, wz * 0.08);
       const fineN = noise2D(wx * 0.36, wz * 0.36);
       const crispN = noise2D(wx * 0.96 + 3.1, wz * 0.96 - 2.4);
@@ -161,22 +154,23 @@ export function bakeTerrainSplatRgba(splatSize = SPLAT_SIZE, terrainSize = TERRA
         }
       }
 
-      // 2. Crisp organic golden beach & wet shoreline sand (tight band prevents shallow-slope smear)
+      // 2. Crisp organic golden beach & darker damp/wet shoreline sand crescent (pirate-harbor.png)
       const sandW = clamp(
         Math.max((1 - smoothstep(0.0, 0.65, h + edgeN * 0.18)) * 0.96, (1 - smoothstep(1.94, 2.08, h + edgeN * 0.22)) * smoothstep(0.76, 0.83, ny)) * (1 - volcW * 0.92),
         0, 1,
       );
       if (sandW > 0.005) {
-        const wet = (1 - smoothstep(-0.1, 0.95, h)) * 0.55;
+        const wet = (1 - smoothstep(-0.08, 0.88, h + (macroN - 0.5) * 0.24 + (fineN - 0.5) * 0.14)) * 0.82;
         r += (C.sand[0] + (C.sandWet[0] - C.sand[0]) * wet - r) * sandW; g += (C.sand[1] + (C.sandWet[1] - C.sand[1]) * wet - g) * sandW; b += (C.sand[2] + (C.sandWet[2] - C.sand[2]) * wet - b) * sandW;
       }
 
-      // 3. Crisp rocky cliffs & inland Fern Jungle earthen road embankments
-      const cliffW = (1 - smoothstep(0.76, 0.805, ny + edgeN * 0.032)) * smoothstep(0.2, 0.75, h);
+      // 3. Crisp exposed rocky cliff bands under coastal grass & inland Fern Jungle road embankments
+      const coastCliffBoost = smoothstep(88, 108, wz) * (1 - smoothstep(14, 22, h)) * 0.052;
+      const cliffW = (1 - smoothstep(0.76 + coastCliffBoost, 0.81 + coastCliffBoost, ny + edgeN * 0.030)) * smoothstep(0.2, 0.75, h);
       const inlandRoad = smoothstep(104, 86, wz) * (1 - smoothstep(4.2, 12.0, trailD)) * (1 - ruinsW * 0.85) * (1 - volcW);
       const embW = (1 - smoothstep(0.76, 0.835, ny + edgeN * 0.028)) * inlandRoad * smoothstep(3.2, 4.2, h) * 0.92;
       if (cliffW > 0.005) {
-        const sm = clamp(ruinsW * 0.85 + smoothstep(95, 138, wx) * 0.5, 0, 1);
+        const sm = clamp(ruinsW * 0.85 + smoothstep(95, 138, wx) * 0.42 + (1 - macroN) * 0.28, 0, 1);
         r += (C.cliffWarm[0] + (C.cliff[0] - C.cliffWarm[0]) * sm - r) * cliffW; g += (C.cliffWarm[1] + (C.cliff[1] - C.cliffWarm[1]) * sm - g) * cliffW; b += (C.cliffWarm[2] + (C.cliff[2] - C.cliffWarm[2]) * sm - b) * cliffW;
       }
       if (embW > 0.005) {
@@ -203,8 +197,12 @@ export function bakeTerrainSplatRgba(splatSize = SPLAT_SIZE, terrainSize = TERRA
         r += (er + (cr - er) * coreW - r) * vergeBreak; g += (eg + (cg - eg) * coreW - g) * vergeBreak; b += (eb + (cb - eb) * coreW - b) * vergeBreak;
       }
       if (cobbleW > 0.005) {
-        const ct = 0.92 + crispN * 0.14;
-        r += (C.cobble[0] * ct - r) * cobbleW; g += (C.cobble[1] * ct - g) * cobbleW; b += (C.cobble[2] * ct - b) * cobbleW;
+        const joint = 0.86 + crispN * 0.16 + fineN * 0.08;
+        r += (C.cobble[0] * joint - r) * cobbleW; g += (C.cobble[1] * joint - g) * cobbleW; b += (C.cobble[2] * joint - b) * cobbleW;
+      }
+      if (caveShW > 0.005) {
+        const dim = 1 - caveShW * 0.48;
+        r *= dim * (1 - caveShW * 0.10); g *= dim * (1 - caveShW * 0.07); b *= dim;
       }
 
       // 5. Smoking Volcano basalt, scalloped terracotta/ash ridge trail & subtle canyon lava bounce

@@ -198,8 +198,16 @@ export function getLavaGlowWeight(x: number, z: number): number {
 
 export function getCaveCobbleWeight(x: number, z: number): number {
   const cave = getSkullCaveCoords(x, z);
-  const alongW = smoothstep(-9.5, -5.5, cave.along) * (1 - smoothstep(14.5, 18.5, cave.along));
-  const acrossW = smoothstep(-6.2, -4.6, cave.across) * (1 - smoothstep(0.1, 1.1, cave.across));
+  const alongW = smoothstep(-6.2, -3.2, cave.along) * (1 - smoothstep(14.5, 18.2, cave.along));
+  const acrossW = smoothstep(-6.3, -4.5, cave.across) * (1 - smoothstep(-0.15, 0.75, cave.across));
+  return alongW * acrossW;
+}
+
+/** Smooth 0..1 cavern overhang shadow factor ramping across the Skull Cave jaw threshold. */
+export function getCaveShadowWeight(x: number, z: number): number {
+  const cave = getSkullCaveCoords(x, z);
+  const alongW = smoothstep(-3.2, 1.8, cave.along) * (1 - smoothstep(19.5, 24.5, cave.along));
+  const acrossW = smoothstep(-9.2, -6.4, cave.across) * (1 - smoothstep(6.2, 9.0, cave.across));
   return alongW * acrossW;
 }
 

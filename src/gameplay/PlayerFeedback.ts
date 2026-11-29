@@ -83,3 +83,61 @@ export class PlayerFeedback {
     this.splashCooldown = 0;
   }
 }
+
+export interface ClickRunProgressTracker {
+  targetX: number;
+  targetZ: number;
+  bestDist: number;
+  stuckTime: number;
+}
+
+const CLICK_STUCK_LIMIT_SEC = 0.45;
+const CLICK_PROGRESS_EPS = 0.04;
+
+export function createClickRunTracker(): ClickRunProgressTracker {
+  return { targetX: Number.NaN, targetZ: Number.NaN, bestDist: Infinity, stuckTime: 0 };
+}
+
+export function resetClickRunTracker(tracker: ClickRunProgressTracker): void {
+  tracker.targetX = Number.NaN;
+  tracker.targetZ = Number.NaN;
+  tracker.bestDist = Infinity;
+  tracker.stuckTime = 0;
+}
+
+/**
+ * Tracks net progress toward a click-to-run target; returns true once Sonny is blocked
+ * against an obstacle and stops making progress so click-to-run terminates cleanly.
+ */
+export function stepClickRunProgress(
+  tracker: ClickRunProgressTracker,
+  x: number,
+  z: number,
+  targetX: number,
+  targetZ: number,
+  blocked: boolean,
+  dt: number,
+): boolean {
+  const dist = Math.hypot(targetX - x, targetZ - z);
+  if (tracker.targetX !== targetX || tracker.targetZ !== targetZ) {
+    tracker.targetX = targetX;
+    tracker.targetZ = targetZ;
+    tracker.bestDist = dist;
+    tracker.stuckTime = 0;
+    return false;
+  }
+  if (tracker.bestDist - dist > CLICK_PROGRESS_EPS) {
+    tracker.bestDist = dist;
+    tracker.stuckTime = Math.max(0, tracker.stuckTime - dt * 2.5);
+    return false;
+  }
+  tracker.stuckTime = blocked
+    ? tracker.stuckTime + dt
+    : Math.max(0, tracker.stuckTime - dt);
+  if (tracker.stuckTime >= CLICK_STUCK_LIMIT_SEC) {
+    resetClickRunTracker(tracker);
+    return true;
+  }
+  return false;
+}
+

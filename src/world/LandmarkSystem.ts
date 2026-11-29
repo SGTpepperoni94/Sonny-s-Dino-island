@@ -3,6 +3,9 @@ import * as THREE from 'three';
 import type { MaterialLibrary } from '../engine/MaterialLibrary';
 import type { ParticlePoolSystem } from '../gameplay/ParticlePoolSystem';
 import type { EngineContext, IGameSystem } from '../types/game';
+import { type CameraOccluderRegistry, markCameraBlocker, markSoftFoliage } from './CameraCollision';
+import type { CollisionWorld } from './CollisionWorld';
+import { createAllLandmarkColliders } from './LandmarkColliders';
 import { buildSkullRockPirateCave } from './SkullRockCaveBuilder';
 import {
   VOLCANO_CENTER_X,
@@ -28,6 +31,8 @@ export class LandmarkSystem implements IGameSystem {
 
   private readonly materials: MaterialLibrary;
   private readonly particles: ParticlePoolSystem;
+  private readonly colliders?: CollisionWorld;
+  private readonly cameraOccluders?: CameraOccluderRegistry;
   private scene: THREE.Scene | null = null;
   private root: THREE.Group | null = null;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
@@ -38,9 +43,16 @@ export class LandmarkSystem implements IGameSystem {
   private smokeTimer = 0;
   private mistTimer = 0;
 
-  constructor(materials: MaterialLibrary, particles: ParticlePoolSystem) {
+  constructor(
+    materials: MaterialLibrary,
+    particles: ParticlePoolSystem,
+    colliders?: CollisionWorld,
+    cameraOccluders?: CameraOccluderRegistry,
+  ) {
     this.materials = materials;
     this.particles = particles;
+    this.colliders = colliders;
+    this.cameraOccluders = cameraOccluders;
   }
 
   public init(ctx: EngineContext): void {
@@ -59,20 +71,31 @@ export class LandmarkSystem implements IGameSystem {
       return mat;
     };
 
+    this.cameraOccluders?.clearOwner('landmarks');
+    const onCameraBlocker = (obj: THREE.Object3D): void => {
+      if (this.cameraOccluders) this.cameraOccluders.add(obj, 'landmarks');
+      else markCameraBlocker(obj);
+    };
+    const onSoftFoliage = (obj: THREE.Object3D): void => markSoftFoliage(obj);
+
     buildSkullRockPirateCave(root, {
-      presets, trackGeo, trackMat, timeUniform: this.sharedUniformTime, torchLights: this.torchLights,
+      presets, trackGeo, trackMat, onCameraBlocker, onSoftFoliage,
+      timeUniform: this.sharedUniformTime, torchLights: this.torchLights,
     });
     buildCrystalWaterfall(root, {
-      presets, trackGeo, trackMat, timeUniform: this.sharedUniformTime,
+      presets, trackGeo, trackMat, onCameraBlocker, onSoftFoliage, timeUniform: this.sharedUniformTime,
     });
     buildVolcanoDrama(root, {
       basaltMat: presets.volcanoBasaltAo,
       timeUniform: this.sharedUniformTime,
       trackGeo,
       trackMat,
+      onCameraBlocker,
     });
     this.buildHarborAndLagoonDocks(root, trackGeo);
     this.preseedAmbientParticles();
+    this.colliders?.clearOwner('landmarks');
+    this.colliders?.addMany(createAllLandmarkColliders('landmarks'));
 
     ctx.scene.add(root);
   }
@@ -131,8 +154,10 @@ export class LandmarkSystem implements IGameSystem {
   public update(dt: number, elapsedTime: number): void {
     this.sharedUniformTime.value = elapsedTime;
     for (let i = 0; i < this.torchLights.length; i++) {
-      const base = i === 0 ? 22 : 26;
-      this.torchLights[i].intensity = base + Math.sin(elapsedTime * 7.5 + i * 2.1) * 3.8;
+      const base = i === 0 ? 6.5 : i === 1 ? 34 : 28;
+      const amp = i === 0 ? 1.1 : 3.4;
+      const wave = Math.sin(elapsedTime * 7.2 + i * 2.1) * 0.7 + Math.sin(elapsedTime * 13.4 + i * 1.3) * 0.3;
+      this.torchLights[i].intensity = base + wave * amp;
     }
     this.smokeTimer += dt;
     if (this.smokeTimer >= 0.28) {
@@ -147,6 +172,8 @@ export class LandmarkSystem implements IGameSystem {
   }
 
   public dispose(): void {
+    this.colliders?.clearOwner('landmarks');
+    this.cameraOccluders?.clearOwner('landmarks');
     if (this.root) {
       this.scene?.remove(this.root);
       this.root = null;

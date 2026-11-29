@@ -51,6 +51,7 @@ const HARBOR_PALMS: ReadonlyArray<readonly [number, number, number]> = [
   [-33, 102, 1.08], [-22, 100, 0.95], [-19, 117, 0.94], [-46, 97, 1.12],
   [21, 105, 0.98], [24, 120, 1.02], [35, 115, 1.14], [38, 104, 1.08],
   [28, 96, 0.96], [46, 103, 1.1], [55, 112, 1.04], [61, 119, 0.98],
+  [67, 114, 1.08], [74, 117, 1.02], [41, 122, 0.96],
 ];
 
 const HARBOR_ROCKS: ReadonlyArray<readonly [number, number, number]> = [
@@ -58,6 +59,7 @@ const HARBOR_ROCKS: ReadonlyArray<readonly [number, number, number]> = [
   [-58, 119, 1.32], [-66, 122, 1.68], [-36, 129, 1.02], [36, 128, 1.24],
   [42, 126, 1.54], [49, 124, 1.66], [55, 122, 1.44], [34, 119, 1.08],
   [51, 113, 1.35], [62, 126, 1.52], [-23, 102, 0.92], [22, 102, 0.95],
+  [33, 124, 1.28], [58, 118, 1.48], [71, 118, 1.38], [77, 124, 1.18],
 ];
 
 const HARBOR_BUSHES: ReadonlyArray<readonly [number, number, number]> = [
@@ -73,10 +75,11 @@ const HARBOR_BUSHES: ReadonlyArray<readonly [number, number, number]> = [
 const CURATED_BARRELS: ReadonlyArray<readonly [number, number]> = [
   [-29.2, 128.4], [-28.1, 127.6], [-23.0, 129.6], [-22.6, 111.0], [-21.7, 110.0],
   [23.4, 110.2], [24.4, 109.2], [-38.2, 116.2], [-37.2, 115.2], [121.2, 24.4], [122.1, 23.4],
+  [29.5, 123.6], [30.6, 122.8], [56.2, 121.8],
 ];
 
 const CURATED_CHESTS: ReadonlyArray<readonly [number, number]> = [
-  [-30.6, 130.6], [29.8, 110.8], [120.4, 25.0], [-78.5, -80.0],
+  [-30.6, 130.6], [29.8, 110.8], [120.4, 25.0], [-78.5, -80.0], [57.4, 122.2],
 ];
 
 const BORDER_BIOMES = new Set(['harbor', 'ranch', 'jungle']);

@@ -37,21 +37,20 @@ function sculptHarborAndMeadow(x: number, z: number, radial: number, baseH: numb
   const beachSlope = 1.45 - clamp((z - 120) * 0.068, -0.5, 1.8);
   h = h * (1 - beachBand * 0.78) + beachSlope * (beachBand * 0.78);
 
-  // Chiseled angular Harbor framing headlands: West coastal headland, West bluff & East bluff (pirate-harbor.png)
+  // Chiseled angular Harbor framing headlands: West coastal headland, West bluff & stepped East coastal headlands
   h = blendChiseledBluff(x, z, h, -78, 124, 30, 25, 0.7, 0.72, 0.94, 0.50, 0.68, 9.2, 8.4, 2.6, 0.085);
   h = blendChiseledBluff(x, z, h, -60, 96, 21, 20, 2.1, 0.56, 0.84, 0.40, 0.60, 11.4, 2.6, 2.0, 0.09);
-  h = blendChiseledBluff(x, z, h, 47, 114, 18.5, 14.5, 3.4, 0.60, 0.86, 0.36, 0.56, 10.4, 3.2, 2.3, 0.095);
+  h = blendChiseledBluff(x, z, h, 47, 114, 19.5, 15.0, 3.4, 0.58, 0.85, 0.36, 0.56, 10.6, 3.8, 2.5, 0.095);
+  // Secondary low rocky headland shoulder guiding the coastal curve from East Harbor toward Skull Cave
+  h = blendChiseledBluff(x, z, h, 68, 111, 15.0, 11.5, 5.1, 0.58, 0.86, 0.34, 0.54, 7.6, 2.8, 1.9, 0.105);
+  const coveBand = smoothstep(18, 30, x) * (1 - smoothstep(72, 84, x)) * (1 - smoothstep(4.5, 11.5, Math.abs(z - 129.5)));
+  if (coveBand > 0.001) h = h * (1 - coveBand * 0.72) + (1.28 - clamp((z - 129.0) * 0.145, -0.55, 1.95)) * (coveBand * 0.72);
 
   // Sunny Meadow / Future Dino Ranch Plateau + surrounding gentle rolling hills
   const ranchW = 1 - smoothstep(0.56, 1.12, Math.hypot((x - 2) / 46, (z - 76) / 32));
   h = h * (1 - ranchW) + (4.8 + fbm2D(x * 0.025, z * 0.025) * 0.25) * ranchW;
-  const midRollMask =
-    (1 - smoothstep(0.45, 0.94, radial)) *
-    smoothstep(28, 52, Math.hypot(x - 2, z - 76)) *
-    smoothstep(24, 46, Math.hypot(x + 2, z - 120));
-  if (midRollMask > 0.001) {
-    h += midRollMask * (2.4 + Math.sin(x * 0.042 + 0.5) * 2.8 + Math.cos(z * 0.044 - 0.3) * 2.5 + fbm2D(x * 0.03, z * 0.03) * 3.1);
-  }
+  const midRollMask = (1 - smoothstep(0.45, 0.94, radial)) * smoothstep(28, 52, Math.hypot(x - 2, z - 76)) * smoothstep(24, 46, Math.hypot(x + 2, z - 120));
+  if (midRollMask > 0.001) h += midRollMask * (2.4 + Math.sin(x * 0.042 + 0.5) * 2.8 + Math.cos(z * 0.044 - 0.3) * 2.5 + fbm2D(x * 0.03, z * 0.03) * 3.1);
   return h;
 }
 

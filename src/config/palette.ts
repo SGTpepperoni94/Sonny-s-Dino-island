@@ -18,16 +18,16 @@ export const PALETTE = {
   foamWhite: 0xffffff,
 
   // Terrain Biomes (calibrated for ACES Filmic + crisp warm-sun / cool-shadow contrast)
-  sandGolden: 0xf4c259,
-  sandWet: 0xcf9438,
+  sandGolden: 0xf2c566,
+  sandWet: 0xb07228,
   dirtOchre: 0xd98738,
   dirtEmbankment: 0xa86432,
-  meadowLime: 0x67cc1d,
-  meadowBright: 0x89e229,
+  meadowLime: 0x62c61e,
+  meadowBright: 0x86df2b,
   jungleEmerald: 0x2f9b22,
   jungleDeep: 0x1e7818,
-  cliffStone: 0x827468,
-  cliffWarm: 0x99836d,
+  cliffStone: 0x736966,
+  cliffWarm: 0x9c8064,
   ruinsMoss: 0x65ba20,
   ruinsStone: 0x9b9283,
 
@@ -43,13 +43,13 @@ export const PALETTE = {
 
   // Skull Rock Cave
   skullBone: 0xe3cba4,
-  skullBoneDark: 0xc2a67c,
+  skullBoneDark: 0xbd9f77,
   bandanaRed: 0xc93b26,
   bandanaShadow: 0x912416,
-  eyepatchDark: 0x423430,
+  eyepatchDark: 0x3b2e2b,
   torchFlame: 0xffb829,
-  cobbleWarm: 0xc7955d,
-  caveInterior: 0x4e392a,
+  cobbleWarm: 0xb88b5a,
+  caveInterior: 0x3c2e27,
 
   // Crystal Waterfall
   waterfallCyan: 0x2ce0ff,

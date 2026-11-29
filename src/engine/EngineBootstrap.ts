@@ -17,6 +17,8 @@ import type {
   PerfStats,
   SonnyIslandDebugApi,
 } from '../types/game';
+import { CameraOccluderRegistry } from '../world/CameraCollision';
+import { CollisionWorld } from '../world/CollisionWorld';
 import { IslandTerrainSystem } from '../world/IslandTerrainSystem';
 import { LandmarkSystem } from '../world/LandmarkSystem';
 import { OceanSystem } from '../world/OceanSystem';
@@ -31,6 +33,8 @@ import type { MaterialLibrary } from './MaterialLibrary';
 
 export interface WiredSystems {
   systems: IGameSystem[];
+  colliders: CollisionWorld;
+  cameraOccluders: CameraOccluderRegistry;
   terrainSystem: IslandTerrainSystem;
   dinoSystem: DinoSystem;
   playerSystem: PlayerSystem;
@@ -48,12 +52,14 @@ export interface EngineServices {
 }
 
 export function createAndInitSystems(ctx: EngineContext, services: EngineServices): WiredSystems {
+  const colliders = new CollisionWorld();
+  const cameraOccluders = new CameraOccluderRegistry();
   const oceanSystem = new OceanSystem();
   const terrainSystem = new IslandTerrainSystem(services.materials);
   const particleSystem = new ParticlePoolSystem();
-  const landmarkSystem = new LandmarkSystem(services.materials, particleSystem);
-  const propSystem = new PropScatterSystem(services.terrain, services.assets, services.materials);
-  const dinoSystem = new DinoSystem(services.terrain, services.dinoManifest);
+  const landmarkSystem = new LandmarkSystem(services.materials, particleSystem, colliders, cameraOccluders);
+  const propSystem = new PropScatterSystem(services.terrain, services.assets, services.materials, colliders, cameraOccluders);
+  const dinoSystem = new DinoSystem(services.terrain, services.dinoManifest, colliders);
   const playerSystem = new PlayerSystem(
     services.terrain,
     services.assets,
@@ -61,8 +67,9 @@ export function createAndInitSystems(ctx: EngineContext, services: EngineService
     services.input,
     particleSystem,
     services.arbitrator,
+    colliders,
   );
-  const cameraSystem = new CameraSystem(playerSystem, services.terrain, services.input);
+  const cameraSystem = new CameraSystem(playerSystem, services.terrain, services.input, cameraOccluders);
 
   const systems: IGameSystem[] = [
     oceanSystem,
@@ -76,7 +83,7 @@ export function createAndInitSystems(ctx: EngineContext, services: EngineService
   ];
   for (let i = 0; i < systems.length; i++) systems[i].init(ctx);
   services.input.setTerrainTarget(terrainSystem.getTerrainMesh());
-  return { systems, terrainSystem, dinoSystem, playerSystem, cameraSystem };
+  return { systems, colliders, cameraOccluders, terrainSystem, dinoSystem, playerSystem, cameraSystem };
 }
 
 export function resolveAnchorId(anchorOrBiome: AnchorId | BiomeId): AnchorId | undefined {

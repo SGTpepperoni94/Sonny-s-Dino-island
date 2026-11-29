@@ -6,6 +6,8 @@ import { WATERFALL_ORIGIN_X, WATERFALL_ORIGIN_Z } from './terrainMath';
 export interface LandmarkTracker {
   trackGeo: <T extends THREE.BufferGeometry>(geo: T) => T;
   trackMat: <T extends THREE.Material>(mat: T) => T;
+  onCameraBlocker?: (obj: THREE.Object3D) => void;
+  onSoftFoliage?: (obj: THREE.Object3D) => void;
 }
 
 export interface WaterfallBuildOptions extends LandmarkTracker {
@@ -90,6 +92,8 @@ export function buildCrystalWaterfall(parent: THREE.Group, opts: WaterfallBuildO
   pillarInst.castShadow = true;
   pillarInst.receiveShadow = true;
   group.add(pillarInst, mossInst);
+  opts.onCameraBlocker?.(pillarInst);
+  opts.onSoftFoliage?.(mossInst);
 
   const cyan = new THREE.Color(PALETTE.waterfallCyan);
   const white = new THREE.Color(PALETTE.waterfallBright);
